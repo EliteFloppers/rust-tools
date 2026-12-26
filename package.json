@@ -1,0 +1,25 @@
+{
+  "name": "rust-tools",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "test": "node --test model.test.js",
+    "build": "vite build --base=./",
+    "dev": "vite",
+    "pages": "vite build --base=./ --outDir docs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/golos-text": "^6.0.0",
+    "@fontsource/oswald": "^6.0.0",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "vite": "^8.4.6"
+  }
+}
