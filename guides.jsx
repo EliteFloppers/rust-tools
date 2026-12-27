@@ -2,88 +2,7 @@ import React, { useState } from "react";
 import { Plus, Trash2, ArrowRight, Clock3 } from "lucide-react";
 import { Modal, Step, img } from "./main";
 import { cross } from "./model";
-const teas = [
-  [
-    "Рудный чай",
-    "oretea.pure",
-    "YBYB",
-    "Добыча руды",
-    [20, 30, 40, 50, 40],
-    [30, 30, 30, 24, 45],
-  ],
-  [
-    "Древесный чай",
-    "woodtea.pure",
-    "RBRB",
-    "Добыча дерева",
-    [50, 100, 150, 200, 150],
-    [30, 30, 30, 24, 45],
-  ],
-  [
-    "Чай на скрап",
-    "scraptea.pure",
-    "YWYW",
-    "Скрап из бочек",
-    [100, 200, 300, 400, 300],
-    [30, 45, 60, 48, 90],
-  ],
-  [
-    "Чай на здоровье",
-    "maxhealthtea.pure",
-    "RRRY",
-    "Максимум HP",
-    [5, 10, 15, 20, 15],
-    [20, 20, 20, 16, 30],
-  ],
-  [
-    "Лечебный чай",
-    "healingtea.pure",
-    "RRRR",
-    "HP сразу и постепенно",
-    ["0 + 30", "5 + 50", "10 + 75", "18 + 97", "10 + 100"],
-    ["30 с", "30 с", "30 с", "20 с", "45 с"],
-  ],
-  [
-    "Чай для разделки",
-    "pureharvestingtea",
-    "YGGG",
-    "Добыча с туш",
-    [35, 45, 55, 65, 55],
-    [20, 20, 20, 16, 30],
-  ],
-  [
-    "Антирадиационный чай",
-    "radiationresisttea.pure",
-    "RRGG",
-    "Защита от радиации",
-    [15, 25, 35, 45, 35],
-    [30, 30, 30, 24, 45],
-  ],
-  [
-    "Согревающий чай",
-    "purewarmingtea",
-    "WWYY",
-    "Согревание",
-    ["5", "9", "13", "17", "13"],
-    [20, 45, 60, 48, 90],
-  ],
-  [
-    "Охлаждающий чай",
-    "purecoolingtea",
-    "WWBB",
-    "Охлаждение",
-    ["10", "14", "18", "22", "18"],
-    [20, 45, 60, 48, 90],
-  ],
-  [
-    "Чай для крафта",
-    "purecraftingtea_quality",
-    "GGGW",
-    "Качество крафта",
-    [50, 75, 85],
-    ["200 с", 5, "400 с"],
-  ],
-];
+import { teas, teaRecipe, levelsTea, stepsFor } from "./tea.js";
 const pies = [
   [
     "Медвежий",
@@ -163,18 +82,12 @@ const pies = [
     [15, 15],
   ],
 ];
-const berries = {
-  Y: ["yellow", "Жёлтая ягода"],
-  W: ["white", "Белая ягода"],
-  R: ["red", "Красная ягода"],
-  B: ["blue", "Синяя ягода"],
-  G: ["green", "Зелёная ягода"],
-};
 function recipe([title, id, items, a, b, d], pie, tier) {
-  const t = pie ? tier : Math.min(tier, b.length - 1);
+  if (!pie) return teaRecipe(id, tier);
+  const t = tier;
   let ingredients = {},
     effect;
-  if (pie) {
+  {
     ingredients = {
       Пшеница: 3,
       ...(id === "apple" ? {} : { Яйцо: 3 }),
@@ -186,18 +99,11 @@ function recipe([title, id, items, a, b, d], pie, tier) {
       if (title === "Пастуший") delete ingredients["Картофель"];
     }
     effect = a[t] || a[0];
-  } else {
-    for (const k of items) {
-      const name = berries[k][1];
-      ingredients[name] = (ingredients[name] || 0) + [1, 4, 16, 16, 16][t];
-    }
-    if (t > 2) ingredients[t === 3 ? "Сливки" : "Молоко"] = 3;
-    effect = a + " " + (typeof b[t] === "number" ? "+" + b[t] + "%" : b[t]);
   }
-  const time = pie ? b[t] : d[t];
+  const time = b[t];
   return {
     title,
-    id: pie ? "pie." + id : id,
+    id: "pie." + id,
     ingredients,
     effect,
     time: typeof time === "number" ? time + " мин" : time,
@@ -210,9 +116,7 @@ export function Recipes() {
     [tier, choose] = useState(2),
     [active, open] = useState(null),
     [n, set] = useState(1);
-  const levels = pie
-    ? ["Обычный", "Сливочный"]
-    : ["Базовый", "Продвинутый", "Чистый", "Сливочный", "Молочный"];
+  const levels = pie ? ["Обычный", "Сливочный"] : levelsTea;
   return (
     <>
       <div className="row heading">
@@ -247,11 +151,12 @@ export function Recipes() {
       <p>
         {pie
           ? "Кухонный верстак · 30 секунд на пирог. Мясо и рыбу предварительно приготовь."
-          : "Стол для смешивания или кухонный верстак. Открой рецепт, чтобы увидеть порядок ягод."}{" "}
+          : "Слева направо показаны слоты последнего этапа. Открой рецепт, чтобы пройти все этапы от ягод."}{" "}
         Ингредиенты на {n} шт.
       </p>
       <div className="cards">
         {(pie ? pies : teas).map((row) => {
+          if (!pie && tier >= row[4].length) return null;
           const r = recipe(row, pie, tier);
           return (
             <section key={r.title}>
@@ -266,6 +171,21 @@ export function Recipes() {
                 </div>
                 <ArrowRight />
               </button>
+              {!pie && (
+                <button
+                  className="slot-preview"
+                  onClick={() => open(r)}
+                  aria-label={"Слоты · " + r.title}
+                >
+                  <span>Слоты 1–4</span>
+                  {r.steps.at(-1).slots.map(([id, name], i) => (
+                    <span key={i} title={name}>
+                      {img(id, 34)}
+                    </span>
+                  ))}
+                  <span>× {n}</span>
+                </button>
+              )}
               <div className="ingredients">
                 {Object.entries(r.ingredients).map(([k, v]) => (
                   <span key={k}>
@@ -277,10 +197,30 @@ export function Recipes() {
           );
         })}
       </div>
+      {!pie && tier > 2 && (
+        <p>
+          У чая для крафта нет молочной и сливочной версий. Выбери «Чистый»,
+          чтобы посмотреть его рецепт.
+        </p>
+      )}
       {active && (
         <Modal title={active.title} close={() => open(null)}>
-          <div className="row">
-            {img(active.id, 96)}
+          {!pie && (
+            <select
+              className="modal-tier"
+              value={active.t}
+              aria-label="Вариант чая"
+              onChange={(e) => open(teaRecipe(active.base, +e.target.value))}
+            >
+              {levelsTea.slice(0, active.limit).map((label, i) => (
+                <option key={i} value={i}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="row craft-effect">
+            {img(active.id, 68)}
             <b className="green">
               {active.effect} · {active.time}
             </b>
@@ -288,22 +228,7 @@ export function Recipes() {
           </div>
           {!pie ? (
             <>
-              <p>Слоты стола слева направо</p>
-              <div className="filters">
-                {[...active.items].map((k, i) => (
-                  <span key={i} title={berries[k][1]}>
-                    {img(berries[k][0] + ".berry")}
-                  </span>
-                ))}
-              </div>
-              <p>
-                Смешай {[1, 4, 16, 16, 16][active.t] * n} базовых чаёв.
-                {active.t > 0 && " Из каждых четырёх получи один продвинутый."}
-                {active.t > 1 && " По четыре продвинутых на каждый чистый."}
-                {active.t > 2 &&
-                  " К каждому чистому добавь 3 ед. " +
-                    (active.t === 3 ? "сливок." : "молока.")}
-              </p>
+              <TeaSteps tea={active} n={n} />
             </>
           ) : (
             <p>
@@ -313,12 +238,27 @@ export function Recipes() {
               за порцию
             </p>
           )}
+          {!pie && <div className="label">ВСЕ РЕСУРСЫ НА {n} ШТ.</div>}
           {Object.entries(active.ingredients).map(([k, v]) => (
             <p className="row" key={k}>
               {k}
               <b>{v * n} шт.</b>
             </p>
           ))}
+          {!pie && (
+            <div className="sources">
+              <a
+                target="_blank"
+                rel="noreferrer"
+                href={"https://wiki.facepunch.com/rust/item/" + active.basic}
+              >
+                Ягоды · Facepunch ↗
+              </a>
+              <a target="_blank" rel="noreferrer" href={active.url}>
+                Рецепт · Rust Potato ↗
+              </a>
+            </div>
+          )}
         </Modal>
       )}
     </>
@@ -425,6 +365,49 @@ export function Genes() {
           </small>
         </section>
       </div>
+    </>
+  );
+}
+function TeaSteps({ tea, n }) {
+  const steps = stepsFor(tea, n);
+  const total = steps.reduce((sum, step) => sum + step.duration, 0);
+  return (
+    <>
+      <div className="brew-heading">
+        <Clock3 />{" "}
+        {Math.floor(total / 60) > 0 ? Math.floor(total / 60) + " мин " : ""}
+        {total % 60 ? (total % 60) + " с" : ""} · Один стол
+      </div>
+      <p className="brew-hint">
+        Стол для смешивания или кухонный верстак. Заполняй слоты 1–4 слева
+        направо. Каждый этап запускай отдельно.
+      </p>
+      {steps.map((step, i) => (
+        <div className="brew-step" key={i}>
+          <div className="row">
+            <b>
+              {i + 1}. {step.output} × {step.runs}
+            </b>
+            <small>{step.seconds} с / шт.</small>
+          </div>
+          <div className="brew-slots">
+            {step.slots.map(([id, name], j) => (
+              <div key={j}>
+                <span>{j + 1}</span>
+                {img(id, 37)}
+                <strong>×{step.runs}</strong>
+                <small>{name.replace(" ягода", "")}</small>
+              </div>
+            ))}
+          </div>
+          {step.split && (
+            <small>
+              Раздели на партии. В каждый слот по {step.portions} шт. за
+              несколько запусков.
+            </small>
+          )}
+        </div>
+      ))}
     </>
   );
 }

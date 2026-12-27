@@ -1,4 +1,4 @@
-import React, { useState as state, useEffect, useRef } from "react";
+import React, { useState as state, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Zap,
@@ -7,10 +7,6 @@ import {
   BookOpen,
   Plus,
   Minus,
-  Maximize,
-  Scan,
-  Network,
-  List,
   Settings2,
   BatteryCharging,
   PlugZap,
@@ -22,21 +18,23 @@ import {
   X,
   Save,
   Check,
-  Box,
-  Sun,
   ArrowRight,
-  Info,
-  Expand,
-  Wind,
-  Menu,
   FolderOpen,
-  ChartNoAxesColumn,
 } from "lucide-react";
 import "@fontsource-variable/golos-text";
 import "@fontsource/oswald/700.css";
 import "@fontsource/oswald/cyrillic-700.css";
 import "./style.css";
 import { initial, devices, batteries, calc } from "./model";
+import { Graph } from "./Graph";
+import {
+  blank,
+  freshCharge,
+  chargePct,
+  workshop,
+  fittings,
+  resizeGroup,
+} from "./wiring";
 import { Recipes, Genes } from "./guides";
 export const img = (id, sz = 44) => (
   <img
@@ -102,15 +100,28 @@ function App() {
       {help && (
         <Modal title="Справка и источники" close={() => open(false)}>
           <p>
-            Клик по блоку открывает его настройки. Перетаскивай поле или блоки,
-            крути колесо для масштаба. Сохранённая схема доступна в этом
-            браузере.
+            Нажми на устройство, чтобы увидеть разъёмы и настройки. Перетаскивай
+            поле или блоки, крути колесо для масштаба. Сохранённая схема
+            доступна в этом браузере.
           </p>
           <p>
-            Схема показывает баланс одной батареи. Одинаковые устройства
-            сгруппированы. Разводка выходов через ветвители и проходные разъёмы
-            условная. Для нескольких источников нужно на один сумматор меньше,
-            чем источников.
+            В «Авто» каждый прибор получает свой провод. Кнопка «+» добавляет
+            компоненты для ручной разводки. Сохраняется один план. «Монтаж»
+            показывает порядок подключения, номера выходов и настройки Branch
+            Out. В ручном режиме нажми на свободный OUT и затем на IN. Чтобы
+            снять провод, нажми на его мощность или занятый разъём.
+          </p>
+          <p>
+            Планировщик рассчитывает силовую проводку с одним АКБ. Напрямую к
+            его Power Output подключается один провод. Fully Charged и другие
+            сигнальные и управляющие контакты перечислены в карточках, их логика
+            не моделируется.
+          </p>
+          <p>
+            Цифры на проводах показывают доступную мощность. В расход входят
+            работающие приборы. Делитель распределяет мощность между
+            подключёнными выходами, остаток идёт первым по номеру. Ответвитель
+            резервирует заданное значение, даже если Branch Out свободен.
           </p>
           <p>
             Баланс = вход АКБ × 0,8 − расход. Вход ограничен четырьмя номиналами
@@ -122,7 +133,17 @@ function App() {
             Модификации и обновления могут менять значения.
           </p>
           {Object.entries({
+            "Facepunch · Выходы аккумулятора":
+              "https://wiki.facepunch.com/rust/item/electric.battery.rechargable.large",
+            "Facepunch · Делитель":
+              "https://wiki.facepunch.com/rust/item/electric.splitter",
+            "Facepunch · Электропечь":
+              "https://wiki.facepunch.com/rust/item/electric.furnace",
             "Rustrician · Электрика": "https://rustrician.io/handbook/",
+            "Facepunch · Молоко и сливки":
+              "https://rust.facepunch.com/news/livestock",
+            "Rust Potato · Слоты сливочного чая":
+              "https://rustpotato.com/wiki/items/food/creamy-pure-ore-tea/",
             "Rust Wiki · Рецепты и эффекты": "https://rust.wiki/teas",
             "Facepunch · Смешивание":
               "https://wiki.facepunch.com/rust/item/mixingtable",
@@ -176,6 +197,7 @@ export function Modal({ title, close, children }) {
   );
 }
 export function Step({ n, set, min = 0, max = 99 }) {
+  const [blank, setBlank] = state(false);
   return (
     <div className="step">
       <button
@@ -188,11 +210,18 @@ export function Step({ n, set, min = 0, max = 99 }) {
       <input
         aria-label="Количество"
         type="number"
-        value={n}
+        value={blank ? "" : n}
+        onBlur={() => setBlank(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.target.blur();
+        }}
         onFocus={(e) => e.target.select()}
-        onChange={(e) =>
-          set(Math.min(max, Math.max(min, Math.floor(+e.target.value))))
-        }
+        onChange={(e) => {
+          const empty = e.target.value === "";
+          setBlank(empty);
+          if (!empty)
+            set(Math.min(max, Math.max(min, Math.floor(+e.target.value))));
+        }}
       />
       <button
         aria-label="Увеличить"
@@ -204,17 +233,28 @@ export function Step({ n, set, min = 0, max = 99 }) {
     </div>
   );
 }
-const time = (m) =>
-  !isFinite(m)
-    ? "—"
-    : Math.ceil(m) >= 60
-      ? Math.floor(Math.ceil(m) / 60) + " ч " + (Math.ceil(m) % 60) + " мин"
-      : Math.ceil(m) + " мин";
-const key = "rustlab.plan1";
+function time(minutes) {
+  if (!Number.isFinite(minutes)) return "—";
+  const seconds = Math.round(minutes * 60);
+  if (seconds < 3600)
+    return [
+      Math.floor(seconds / 60) ? Math.floor(seconds / 60) + " мин" : "",
+      seconds % 60 || seconds === 0 ? (seconds % 60) + " с" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  const rounded = Math.round(minutes);
+  return Math.floor(rounded / 60) + " ч " + (rounded % 60) + " мин";
+}
+const key = "rustlab.plan2";
+function readSave() {
+  const saved = localStorage.getItem(key);
+  if (saved) return JSON.parse(saved);
+  const old = JSON.parse(localStorage.getItem("rustlab.plan1") || "null");
+  return old ? { ...old, pos: {} } : null;
+}
 function Power() {
-  const [s, set] = state(
-    () => JSON.parse(localStorage.getItem(key) || "null") || initial,
-  );
+  const [s, set] = state(blank);
   const [tab, show] = state(0),
     [menu, toggle] = state(""),
     [saved, save] = state(false),
@@ -226,7 +266,11 @@ function Power() {
       save(false);
     };
   function count(i, n) {
-    change({ qty: s.qty.map((x, j) => (j === i ? n : x)) });
+    change({
+      qty: s.qty.map((x, j) => (j === i ? n : x)),
+      manual: s.manual ? resizeGroup(s.manual, i, n) : null,
+      pos: {},
+    });
   }
   const stat = [
     [Zap, "Генерация", c.gen, "orange"],
@@ -234,18 +278,23 @@ function Power() {
     [
       Activity,
       "Баланс АКБ",
-      c.over ? "Перегрузка" : (c.net > 0 ? "+" : "") + c.net,
-      c.net < 0 || c.over ? "red" : "green",
+      c.cycling ? "Перебои" : (c.net > 0 ? "+" : "") + c.net,
+      c.net < 0 || c.cycling ? "red" : "green",
     ],
     [
       Clock3,
       c.net < 0 ? "До разрядки" : "До полной зарядки",
-      c.over ? "—" : time(c.net < 0 ? c.empty : c.full),
+      c.cycling
+        ? "—"
+        : c.net === 0 && c.stored === c.cap
+          ? "Заряжен"
+          : time(c.net < 0 ? c.empty : c.full),
       "purple",
     ],
   ];
   const load = (v) => {
-    change(v);
+    set(v);
+    save(false);
     reset(version + 1);
     toggle("");
     show(0);
@@ -285,7 +334,8 @@ function Power() {
               <small>{t}</small>
               <strong>
                 {v}{" "}
-                {(i !== 3 && typeof v !== "string") || (i === 2 && !c.over) ? (
+                {(i !== 3 && typeof v !== "string") ||
+                (i === 2 && !c.cycling) ? (
                   <em>Вт</em>
                 ) : null}
               </strong>
@@ -294,7 +344,7 @@ function Power() {
         ))}
       </div>
       <div className="workspace">
-        <Graph key={version} {...{ s, c, show, count, change }} />
+        <Graph key={version} {...{ s, c, show, change, count, toggle }} />
         <section className="side">
           <div className="bar">
             <Settings2 />
@@ -317,7 +367,18 @@ function Power() {
                 <label>Тип аккумулятора</label>
                 <select
                   value={s.b}
-                  onChange={(e) => change({ b: +e.target.value })}
+                  onChange={(e) => {
+                    const b = +e.target.value;
+                    change(
+                      s.stored === freshCharge[s.b]
+                        ? {
+                            b,
+                            stored: freshCharge[b],
+                            pct: chargePct(b, freshCharge[b]),
+                          }
+                        : { b, stored: undefined },
+                    );
+                  }}
                 >
                   {batteries.map(([n, , w], i) => (
                     <option key={i} value={i}>
@@ -328,12 +389,43 @@ function Power() {
                 <Slider
                   title="Текущий заряд"
                   unit="%"
-                  value={s.pct}
+                  value={+s.pct.toFixed(2)}
                   max={100}
-                  set={(pct) => change({ pct })}
+                  set={(pct) => change({ pct, stored: undefined })}
                 />
+                <label className="row stored">
+                  Запас, Вт·мин
+                  <input
+                    type="number"
+                    min="0"
+                    max={c.cap}
+                    value={Math.round(c.stored)}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => {
+                      const stored = Math.min(
+                        c.cap,
+                        Math.max(0, Math.floor(+e.target.value)),
+                      );
+                      change({ stored, pct: chargePct(s.b, stored) });
+                    }}
+                  />
+                </label>
+                <div className="battery-presets">
+                  {[0, freshCharge[s.b], c.cap].map((stored, i) => (
+                    <button
+                      key={stored}
+                      onClick={() =>
+                        change({ stored, pct: chargePct(s.b, stored) })
+                      }
+                    >
+                      {["Пустой", "Новый", "Полный"][i]}
+                    </button>
+                  ))}
+                </div>
                 <p>Ёмкость {c.cap} Вт·мин · КПД 80%</p>
-                <p>Без генерации хватит на {c.over ? "—" : time(c.backup)}</p>
+                <p>
+                  Без генерации хватит на {c.cycling ? "—" : time(c.backup)}
+                </p>
               </>
             ) : (
               <>
@@ -364,13 +456,75 @@ function Power() {
                     ),
                 )}
                 {!tab ? (
-                  <button
-                    className="add"
-                    onClick={() => toggle("Добавить устройство")}
-                  >
-                    <Plus />
-                    Добавить устройство
-                  </button>
+                  <>
+                    <button
+                      className="add"
+                      onClick={() => toggle("Добавить устройство")}
+                    >
+                      <Plus />
+                      Добавить устройство
+                    </button>
+                    {!s.manual && (
+                      <div className="disconnect">
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={s.mainSwitch != null}
+                            onChange={(e) =>
+                              change({
+                                mainSwitch: e.target.checked ? true : null,
+                                pos: {},
+                              })
+                            }
+                          />
+                          Общий выключатель
+                        </label>
+                        {s.mainSwitch != null && (
+                          <button
+                            className={s.mainSwitch ? "green" : ""}
+                            onClick={() =>
+                              change({ mainSwitch: !s.mainSwitch })
+                            }
+                          >
+                            {s.mainSwitch ? "Вкл" : "Выкл"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {Object.keys(fittings).some((k) => c.counts[k]) && (
+                      <div className="kit">
+                        <div className="label">
+                          {s.manual ? "КОМПОНЕНТЫ" : "АВТОРАЗВОДКА"}
+                        </div>
+                        {Object.entries(fittings).map(([k, [ru, id, en]]) =>
+                          c.counts[k] ? (
+                            <div className="row" key={k}>
+                              {img(id, 32)}
+                              <div>
+                                {ru} <small>{en}</small>
+                              </div>
+                              <b>× {c.counts[k]}</b>
+                            </div>
+                          ) : null,
+                        )}
+                      </div>
+                    )}
+                    {!s.manual &&
+                      c.counts.split === 1 &&
+                      c.nodes.filter((n) => n.load).length === 3 &&
+                      c.counts[5] === 3 && (
+                        <small className="hint">
+                          Три выхода делителя идут к трём печам. Каждая берёт 3
+                          Вт из доступной мощности.
+                        </small>
+                      )}
+                    {s.manual && (
+                      <small className="hint">
+                        В ручном режиме новые устройства нужно соединить
+                        проводами.
+                      </small>
+                    )}
+                  </>
                 ) : (
                   <>
                     {[
@@ -396,10 +550,24 @@ function Power() {
                 <BatteryCharging />
                 {bat[0]}
               </b>
-              <b className="green">{s.pct}%</b>
+              <b className="green">{+s.pct.toFixed(2)}%</b>
             </div>
             <div className="meter">
               <div style={{ width: s.pct + "%" }} />
+            </div>
+            <div className="battery-math">
+              <div className="row">
+                Вход АКБ <b>{c.input} Вт</b>
+              </div>
+              <div className="row">
+                После КПД 80% <b>{c.accepted} Вт</b>
+              </div>
+              <div className="row">
+                Запас{" "}
+                <b>
+                  {Math.round(c.stored)} / {c.cap} Вт·мин
+                </b>
+              </div>
             </div>
             <div className="row">
               Нагрузка АКБ{" "}
@@ -408,18 +576,51 @@ function Power() {
               </b>
             </div>
             <div className="row">
-              Автономность <b>{c.over ? "—" : time(c.backup)}</b>
+              Автономность <b>{c.cycling ? "—" : time(c.backup)}</b>
             </div>
             <div className="row">
-              Генераторы по 40 Вт <b>{c.need} шт.</b>
+              Генераторы по 40 Вт <b>{c.over ? "—" : c.need + " шт."}</b>
             </div>
             <small className={c.over || c.extra ? "red" : ""}>
-              {c.over
-                ? "Превышен выход АКБ. Уменьши нагрузку или выбери более мощную батарею."
-                : c.extra
-                  ? "Для баланса добавь генераторов: " + c.extra
-                  : "Указан минимум без ветра и солнца с учётом КПД 80%."}
+              {!c.demand
+                ? "Добавь потребители для расчёта автономности."
+                : c.over
+                  ? "Всем устройствам нужно " +
+                    c.demand +
+                    " Вт. Выход АКБ ограничен " +
+                    c.limit +
+                    " Вт. Ещё один генератор не увеличит этот предел."
+                  : c.extra
+                    ? "Для полной нагрузки добавь генераторов на вход АКБ: " +
+                      c.extra
+                    : "Минимум для всех приборов без ветра и солнца с учётом КПД 80%."}
             </small>
+            {c.surplus > 0 && (
+              <small className="green">
+                АКБ заполнен. Избыток после КПД: {c.surplus} Вт.
+              </small>
+            )}
+            {c.demand > c.use && (
+              <small>
+                На все устройства нужно {c.demand} Вт. Сейчас расходуется{" "}
+                {c.use} Вт.
+              </small>
+            )}
+            {c.feed !== c.gen && (
+              <small className="red">
+                До АКБ доходит {c.feed} из {c.gen} Вт. Проверь соединения
+                источников.
+              </small>
+            )}
+            {c.input < c.feed && (
+              <small>Заряд ограничен входом {c.input} Вт.</small>
+            )}
+            {c.cycling && (
+              <small className="red">
+                Разряженный АКБ будет включаться с перебоями. Указан расход при
+                включении.
+              </small>
+            )}
           </div>
         </section>
       </div>
@@ -428,7 +629,16 @@ function Power() {
           {menu === "Схемы" ? (
             <>
               {[
+                ["Три электропечи", workshop],
                 ["Пример · База", initial],
+                [
+                  "Печи и турель",
+                  {
+                    ...workshop,
+                    qty: workshop.qty.map((x, i) => (i === 3 ? 1 : x)),
+                    mainSwitch: true,
+                  },
+                ],
                 [
                   "Ферма",
                   { ...initial, qty: [1, 0, 0, 0, 8, 0, 0, 2, 2, 0, 0, 0, 0] },
@@ -437,11 +647,8 @@ function Power() {
                   "Защита периметра",
                   { ...initial, qty: [1, 0, 1, 6, 0, 0, 1, 0, 0, 1, 0, 1, 0] },
                 ],
-                ["Пустая схема", { ...initial, qty: initial.qty.map(() => 0) }],
-                [
-                  "Моя сохранённая схема",
-                  JSON.parse(localStorage.getItem(key) || "null"),
-                ],
+                ["Пустая схема", blank],
+                ["Моя сохранённая схема", readSave()],
               ].map(([t, v]) => (
                 <button
                   className="choice"
@@ -457,16 +664,17 @@ function Power() {
           ) : menu.includes("?") ? (
             <>
               <p>
-                Вернуть исходный пример? Несохранённые изменения будут потеряны.
+                Оставить только большой АКБ? Несохранённые изменения будут
+                потеряны.
               </p>
-              <button className="primary" onClick={() => load(initial)}>
+              <button className="primary" onClick={() => load(blank)}>
                 Сбросить
               </button>
             </>
           ) : (
             devices.map(
               ([n, id, w], i) =>
-                i >= 3 && (
+                (menu === "Добавить источник" ? i < 3 : i >= 3) && (
                   <button
                     className="choice"
                     key={i}
@@ -477,7 +685,7 @@ function Power() {
                   >
                     {img(id, 36)}
                     {n}
-                    <small>{w} Вт</small>
+                    <small>{c.rates[i]} Вт</small>
                     <Plus />
                   </button>
                 ),
@@ -509,341 +717,4 @@ function Slider({ title, value, set, max, unit = " Вт" }) {
   );
 }
 
-function Graph({ s, c, show, count, change }) {
-  const [list, view] = state(false),
-    [full, expand] = state(false),
-    [z, zoom] = state(1),
-    pos = s.pos || {},
-    move = (pos) => change({ pos }),
-    drag = useRef(),
-    svg = useRef();
-  useEffect(() => {
-    let esc = (e) => e.key === "Escape" && expand(false);
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, []);
-  const fit = () => {
-    zoom(1);
-    move({});
-  };
-  const scale = (n) => zoom(Math.max(0.4, Math.min(3, n)));
-  useEffect(() => {
-    let el = svg.current;
-    if (!el) return;
-    let wheel = (e) => {
-      e.preventDefault();
-      scale(z * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
-    };
-    el.addEventListener("wheel", wheel, { passive: false });
-    return () => el.removeEventListener("wheel", wheel);
-  }, [z, list]);
-  const ids = s.qty.map((n, i) => (n ? i : -1)).filter((i) => i >= 0),
-    src = ids.filter((i) => i < 3),
-    out = ids.filter((i) => i >= 3);
-  const [width, resize] = state(window.innerWidth);
-  useEffect(() => {
-    const handler = () => resize(window.innerWidth);
-    window.addEventListener("resize", handler);
-    return () => window.removeEventListener("resize", handler);
-  }, []);
-  const narrow = width < 600 && out.length <= 3;
-  const H = narrow ? 960 : Math.max(570, out.length * 178),
-    W = narrow ? 590 : 1000,
-    mid = H / 2;
-  const nodes = [],
-    links = [];
-  function add(k, x, y, title, id, n, label, color, tab) {
-    if (narrow) {
-      const group = k < 3 ? src : out;
-      x =
-        typeof k === "number"
-          ? 295 + (group.indexOf(k) - (group.length - 1) / 2) * 192
-          : 295;
-      y = k === "j" ? 325 : k === "b" ? 553 : k < 3 ? 100 : 780;
-    }
-    let [dx, dy] = pos[k] || [0, 0];
-    const node = { k, x: x + dx, y: y + dy, title, id, n, label, color, tab };
-    nodes.push(node);
-    return node;
-  }
-  const total = src.reduce((a, i) => a + s.qty[i], 0);
-  let join =
-    total > 1 &&
-    add(
-      "j",
-      365,
-      mid,
-      "Сумматор",
-      "electrical.combiner",
-      total - 1,
-      c.gen + " Вт",
-      "orange",
-      1,
-    );
-  const bat = add(
-    "b",
-    620,
-    mid,
-    batteries[s.b][0],
-    "electric.battery.rechargable." + batteries[s.b][1],
-    1,
-    s.pct + "%",
-    c.over ? "red" : "green",
-    2,
-  );
-  if (join) links.push([join, bat, c.gen, "orange"]);
-  for (let group of [src, out])
-    group.forEach((i, j) => {
-      let source = i < 3,
-        [t, id] = devices[i],
-        y =
-          mid + (j - (group.length - 1) / 2) * (group.length === 2 ? 240 : 178);
-      let node = add(
-        i,
-        source ? (join ? 110 : 250) : 886,
-        y,
-        t,
-        id,
-        s.qty[i],
-        c.values[i] + " Вт",
-        source ? "orange" : "blue",
-        source ? 1 : 0,
-      );
-      links.push(
-        source
-          ? [node, join || bat, c.values[i], "orange"]
-          : [bat, node, c.values[i], c.over ? "red" : "blue"],
-      );
-    });
-  function start(e, k) {
-    e.stopPropagation();
-    svg.current.setPointerCapture(e.pointerId);
-    drag.current = {
-      k,
-      x: e.clientX,
-      y: e.clientY,
-      origin: pos[k] || [0, 0],
-      unit: svg.current.getScreenCTM().a * z,
-    };
-  }
-  function update(e) {
-    let d = drag.current;
-    if (!d) return;
-    const x = e.clientX - d.x,
-      y = e.clientY - d.y;
-    if (Math.abs(x) + Math.abs(y) > 4) d.moved = true;
-    if (d.moved)
-      move({
-        ...pos,
-        [d.k]: [d.origin[0] + x / d.unit, d.origin[1] + y / d.unit],
-      });
-  }
-  const [x, y] = pos.pan || [0, 0];
-  return (
-    <section className={"graph " + (full ? "full" : "")}>
-      <div className="bar">
-        <button className={!list ? "selected" : ""} onClick={() => view(false)}>
-          <Network />
-          Схема
-        </button>
-        <button className={list ? "selected" : ""} onClick={() => view(true)}>
-          <List />
-          Список
-        </button>
-        <button
-          className="bare end"
-          title="На весь экран"
-          onClick={() => expand(!full)}
-        >
-          {full ? <X /> : <Maximize />}
-        </button>
-      </div>
-      {list ? (
-        <div className="table">
-          {nodes.map((a) => (
-            <div key={a.k} className="device">
-              {img(a.id)}
-              <div>{a.title}</div>
-              {typeof a.k === "number" ? (
-                <Step n={a.n} set={(n) => count(a.k, n)} />
-              ) : (
-                a.n + " шт."
-              )}
-              <b className={a.color}>{a.label}</b>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="canvas">
-          <svg
-            ref={svg}
-            className="plane"
-            viewBox={"0 0 " + W + " " + H}
-            onPointerDown={(e) => start(e, "pan")}
-            onPointerMove={update}
-            onPointerCancel={() => (drag.current = null)}
-            onPointerUp={() => {
-              let d = drag.current;
-              drag.current = null;
-              if (d && !d.moved && d.k !== "pan") {
-                show(nodes.find((n) => n.k === d.k).tab);
-                expand(false);
-              }
-            }}
-          >
-            <g
-              transform={
-                "translate(" +
-                W / 2 +
-                " " +
-                mid +
-                ") scale(" +
-                z +
-                ") translate(" +
-                (x - W / 2) +
-                " " +
-                (y - mid) +
-                ")"
-              }
-            >
-              {links.map(([a, b, v, k], i) => {
-                const l = a.x + 82,
-                  r = b.x - 82,
-                  m = (l + r) / 2,
-                  h = (a.y + b.y) / 2;
-                return (
-                  <g key={i} className={k}>
-                    <path
-                      d={
-                        narrow
-                          ? `M${a.x},${a.y + 72} C${a.x},${h + 16} ${b.x},${h - 16} ${b.x},${b.y - 72}`
-                          : `M${l},${a.y} C${m + 20},${a.y} ${m - 20},${b.y} ${r},${b.y}`
-                      }
-                      stroke="currentColor"
-                      strokeWidth="2.4"
-                      fill="none"
-                    />
-                    <rect
-                      x={m - 30}
-                      y={h - 12}
-                      rx="6"
-                      width="60"
-                      height="24"
-                      fill="#1b2026"
-                      stroke="currentColor"
-                      strokeOpacity=".45"
-                    />
-                    <text
-                      x={m}
-                      y={h + 5}
-                      fontSize="14"
-                      fontWeight="600"
-                      fill="currentColor"
-                    >
-                      {v} Вт
-                    </text>
-                  </g>
-                );
-              })}
-              {nodes.map(({ k, x, y, title, id, n, label, color }) => (
-                <g
-                  key={k}
-                  className={"node " + color}
-                  transform={"translate(" + x + " " + y + ")"}
-                  onPointerDown={(e) => start(e, k)}
-                >
-                  <rect
-                    x="-82"
-                    y="-72"
-                    width="164"
-                    height="144"
-                    rx="11"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    fill="#20242a"
-                  />
-                  <image
-                    href={"./items/" + id + ".png"}
-                    x="-40"
-                    y="-67"
-                    width="80"
-                    height="80"
-                  />
-                  {n > 1 && (
-                    <>
-                      <rect
-                        x="39"
-                        y="-63"
-                        rx="5"
-                        width="34"
-                        height="23"
-                        fill="#363c44"
-                      />
-                      <text x="56" y="-47" fontSize="14" fill="white">
-                        ×{n}
-                      </text>
-                    </>
-                  )}
-                  <text fill="#f3f4f7" fontWeight="600" fontSize="15" y="33">
-                    {title}
-                  </text>
-                  <text
-                    fill="currentColor"
-                    fontSize="16"
-                    fontWeight="700"
-                    y="56"
-                  >
-                    {label}
-                  </text>
-                  {[-1, 1].map(
-                    (sign) =>
-                      links.some(
-                        (link) => link[sign === 1 ? 0 : 1].k === k,
-                      ) && (
-                        <circle
-                          key={sign}
-                          cx={narrow ? 0 : sign * 82}
-                          cy={narrow ? sign * 72 : 0}
-                          r="6"
-                          fill="#15171c"
-                          stroke={
-                            k === "b"
-                              ? sign === 1
-                                ? "var(--blue)"
-                                : "var(--orange)"
-                              : "currentColor"
-                          }
-                          strokeWidth="3"
-                        />
-                      ),
-                  )}
-                </g>
-              ))}
-            </g>
-          </svg>
-          <div className="zoom">
-            <button aria-label="Отдалить" onClick={() => scale(z - 0.1)}>
-              <Minus />
-            </button>
-            {Math.round(z * 100)}%
-            <button aria-label="Приблизить" onClick={() => scale(z + 0.1)}>
-              <Plus />
-            </button>
-            <button title="Центрировать" onClick={fit}>
-              <Scan />
-            </button>
-          </div>
-        </div>
-      )}
-      <div className="legend">
-        {["Источники", "Аккумулятор", "Потребители"].map((t, i) => (
-          <span key={t}>
-            <i className={["orange", "green", "blue"][i]} />
-            {t}
-          </span>
-        ))}
-      </div>
-    </section>
-  );
-}
 createRoot(document.getElementById("root")).render(<App />);
