@@ -15,3 +15,9 @@
 Источники — [Rustrician](https://rustrician.io/handbook/), [Rust Wiki](https://rust.wiki/teas), [Facepunch](https://wiki.facepunch.com/rust/Farming) и [калькулятор генетики](https://rust.mygames.wiki/calculators/genetics). Изображения предметов © Facepunch Studios, получены из [RustClash Wiki](https://wiki.rustclash.com/). Неофициальный фанатский проект.
 
 Карточки чаёв показывают четыре слота каждого этапа. Базовые раскладки сверены с [Facepunch](https://wiki.facepunch.com/rust/item/oretea), данные о вариантах после обновления — с [Rust Potato](https://rustpotato.com/wiki/items/food/creamy-pure-ore-tea/) и [Rust Database](https://rust.source.gs/items/pure-ore-tea/).
+
+## Таблицы рейдов
+
+[Взрывчатка](https://elitefloppers.github.io/rust-tools/#raids) · [Мягкая сторона](https://elitefloppers.github.io/rust-tools/#raids/melee) · [Молотки на двери](https://elitefloppers.github.io/rust-tools/#raids/hammer)
+
+В `raid-data.json` собраны значения для одной цели с полной прочностью из таблиц [RustClash Wiki](https://wiki.rustclash.com/building/stone-wall). В интерфейсе каждая цель ведёт на свою страницу источника. Сравнение с [Rust MGame](https://rust.mgame.gg/tools/raid-calculator) и [гайдом по молоткам](https://whenisforcewiperust.com/salvaged-hammer-rust). Для нескольких целей закладывается новый комплект инструментов на каждую. Время указано для одного игрока, без остановок. Для разрывных патронов взяты значения АК, а на крафт патроны округляются до пары.

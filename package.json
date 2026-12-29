@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "test": "node --test model.test.js wiring.test.js tea.test.js",
+    "test": "node --test model.test.js wiring.test.js tea.test.js raid.test.js",
     "build": "vite build --base=./",
     "dev": "vite",
     "pages": "vite build --base=./ --outDir docs",

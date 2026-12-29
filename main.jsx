@@ -4,6 +4,7 @@ import {
   Zap,
   Coffee,
   Dna,
+  Bomb,
   BookOpen,
   Plus,
   Minus,
@@ -25,6 +26,7 @@ import "@fontsource-variable/golos-text";
 import "@fontsource/oswald/700.css";
 import "@fontsource/oswald/cyrillic-700.css";
 import "./style.css";
+import { Raids } from "./Raids.jsx";
 import { initial, devices, batteries, calc } from "./model";
 import { Graph } from "./Graph";
 import {
@@ -45,13 +47,17 @@ export const img = (id, sz = 44) => (
     src={"./items/" + id + ".png"}
   />
 );
-const tabs = ["Электрика", "Чаи и пироги", "Генетика"];
-const routes = ["electric", "craft", "genes"];
+const tabs = ["Электрика", "Чаи и пироги", "Генетика", "Рейды"];
+const routes = ["electric", "craft", "genes", "raids"];
 const repo = "https://github.com/EliteFloppers/rust-tools";
 function App() {
-  const current = () => Math.max(0, routes.indexOf(location.hash.slice(1)));
-  const [page, set] = state(current),
+  const current = () => location.hash.slice(1);
+
+  const [route, set] = state(current),
     [help, open] = state(false);
+  const [root, section] = route.split("/");
+  const page = Math.max(0, routes.indexOf(root)),
+    mode = section === "melee" ? 1 : section === "hammer" ? 2 : 0;
   useEffect(() => {
     window.onhashchange = () => set(current());
   }, []);
@@ -67,7 +73,7 @@ function App() {
           </a>
           <nav>
             {tabs.map((t, i) => {
-              let Icon = [Zap, Coffee, Dna][i];
+              let Icon = [Zap, Coffee, Dna, Bomb][i];
               return (
                 <a
                   key={t}
@@ -96,6 +102,7 @@ function App() {
         <div hidden={page !== 2}>
           <Genes />
         </div>
+        {page === 3 && <Raids key={mode} mode={mode} />}
       </main>
       {help && (
         <Modal title="Справка и источники" close={() => open(false)}>
